@@ -1,0 +1,2 @@
+# Prototype quickstart
+Install Python 3.10+ and FFmpeg separately. Run `python -m pip install -e .` in the repository. Then run `krishna preview input.mp4 preview.mp4 --duration 10`. Watch the preview. If satisfied, run `krishna approve preview.mp4 --confirm APPROVE` and `krishna export preview.mp4 final.mp4`. Export copies approved bytes, not a separate high-quality render. Use unique output names. This prototype has not been tested on macOS or Windows.
