@@ -20,6 +20,8 @@ def main():
     a = s.add_parser("merge")
     a.add_argument("output", type=Path)
     a.add_argument("sources", type=Path, nargs="+")
+    a.add_argument("--resolution", choices=["1080p", "2k", "4k"], default="1080p")
+    a.add_argument("--orientation", choices=["landscape", "portrait"], default="landscape")
     a = s.add_parser("approve")
     a.add_argument("preview", type=Path)
     a.add_argument("--confirm", required=True)
@@ -35,10 +37,14 @@ def main():
     elif x.cmd == "merge":
         if len(x.sources) < 2 or x.output.suffix.lower() != ".mp4" or x.output.exists() or not all(pth.is_file() for pth in x.sources):
             p.error("Provide two or more existing local clips and a new MP4 output")
+        width, height = {"1080p": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}[x.resolution]
+        if x.orientation == "portrait":
+            width, height = height, width
+        video_filter = f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30"
         with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
             root = Path(directory)
             for i, source in enumerate(x.sources):
-                subprocess.run(["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
+                subprocess.run(["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-vf", video_filter, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
             manifest = root / "clips.txt"
             manifest.write_text("".join(f"file clip{i}.mp4\n" for i in range(len(x.sources))), encoding="utf-8")
             staged = root / "merged.mp4"
