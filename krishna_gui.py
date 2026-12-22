@@ -1,5 +1,7 @@
 """Experimental desktop interface. Run python krishna_gui.py from repository."""
 import queue
+import json
+import tempfile
 import os
 import shutil
 import subprocess
@@ -57,6 +59,53 @@ def main():
         except queue.Empty:
             pass
         root.after(150, poll)
+    def save_project():
+        if busy:
+            return
+        path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("Krishna project", "*.json")])
+        if not path:
+            return
+        try:
+            target = Path(path)
+            if target.exists():
+                raise ValueError("Choose a new project filename to preserve existing versions")
+            with tempfile.TemporaryDirectory(dir=target.parent) as directory:
+                staged = Path(directory) / "project.json"
+                staged.write_text(json.dumps({"version":1,"sources":sources,"reference":reference.get(),"duration":duration.get()},indent=2),encoding="utf-8")
+                os.link(staged,target)
+            status.set("Project saved: " + path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Krishna",str(exc))
+    def load_project():
+        nonlocal preview
+        if busy:
+            return
+        path = filedialog.askopenfilename(filetypes=[("Krishna project","*.json")])
+        if not path:
+            return
+        try:
+            if Path(path).stat().st_size > 1024*1024:
+                raise ValueError("Project file too large")
+            data = json.loads(Path(path).read_text(encoding="utf-8"))
+            if not isinstance(data,dict) or data.get("version") != 1:
+                raise ValueError("Unsupported project format")
+            items, ref, seconds = data.get("sources"), data.get("reference"), data.get("duration")
+            if not isinstance(items,list) or not all(isinstance(q,str) and Path(q).is_absolute() and Path(q).is_file() for q in items):
+                raise ValueError("Project contains missing or invalid footage")
+            if not isinstance(ref,str) or (ref and not (Path(ref).is_absolute() and Path(ref).is_file())):
+                raise ValueError("Missing or invalid reference")
+            if not isinstance(seconds,str) or not 0 < float(seconds) <= 3600:
+                raise ValueError("Invalid duration")
+            sources[:] = items
+            clips.delete(0,tk.END)
+            for item in items:
+                clips.insert(tk.END,item)
+            reference.set(ref)
+            duration.set(seconds)
+            preview = None
+            status.set("Project loaded; generate a new preview")
+        except (OSError, ValueError, TypeError) as exc:
+            messagebox.showerror("Krishna",str(exc))
     def choose_reference():
         if not busy:
             path = filedialog.askopenfilename(filetypes=[("Video", "*.mp4 *.mov *.mkv"), ("All files", "*")])
@@ -100,6 +149,10 @@ def main():
         output = filedialog.asksaveasfilename(defaultextension=".mp4")
         if output:
             run(["export", preview, output], lambda: status.set("Export complete: " + output))
+    project_bar = ttk.Frame(root)
+    project_bar.pack()
+    ttk.Button(project_bar,text="Save project",command=save_project).pack(side="left")
+    ttk.Button(project_bar,text="Open project",command=load_project).pack(side="left")
     ttk.Button(root, text="Import footage", command=choose).pack(pady=6)
     ttk.Button(root, text="Import reference video", command=choose_reference).pack()
     ttk.Label(root, textvariable=reference, wraplength=680).pack()
