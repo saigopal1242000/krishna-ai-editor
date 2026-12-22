@@ -12,6 +12,13 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("auto-preview", help="Build a draft preview from technically ranked footage")
+    a.add_argument("output", type=Path)
+    a.add_argument("sources", type=Path, nargs="+")
+    a.add_argument("--duration", type=float, default=30)
+    a.add_argument("--shot-length", type=float, default=3)
+    a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
+    a.add_argument("--resolution", choices=["1080p", "2k", "4k"], default="1080p")
     a = s.add_parser("rank", help="Rank clips by basic technical metadata")
     a.add_argument("sources", type=Path, nargs="+")
     a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
@@ -45,7 +52,24 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "rank":
+    if x.cmd == "auto-preview":
+        if not all(map(math.isfinite, (x.duration, x.shot_length))) or min(x.duration, x.shot_length) <= 0 or x.output.suffix.lower() != ".mp4" or x.output.exists():
+            p.error("Provide positive finite durations and a new MP4 output")
+        cli = [sys.executable, str(Path(__file__).resolve())]
+        ranked = json.loads(subprocess.check_output(cli + ["rank", *map(str, x.sources), "--orientation", x.orientation], text=True))
+        plan = json.loads(subprocess.check_output(cli + ["plan", *[v["source"] for v in ranked["clips"]], "--duration", str(x.duration), "--shot-length", str(x.shot_length)], text=True))
+        if not plan["complete"]:
+            p.error("Insufficient footage for requested duration")
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            clips = []
+            for i, shot in enumerate(plan["clips"]):
+                clip = Path(directory) / f"shot{i}.mp4"
+                subprocess.run(cli + ["preview", shot["source"], str(clip), "--start", str(shot["start"]), "--duration", str(shot["duration"])], check=True)
+                clips.append(clip)
+            # Merge normalizes orientation and resolution, including single-shot plans.
+            subprocess.run(cli + ["merge", str(x.output), *map(str, clips), "--orientation", x.orientation, "--resolution", x.resolution], check=True)
+        print("Review automatic draft preview; explicit approval required:", x.output)
+    elif x.cmd == "rank":
         ranked = []
         for source in x.sources:
             if not source.is_file():
@@ -150,8 +174,8 @@ def main():
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-c:v", "libx264", "-c:a", "aac", str(x.output.resolve())], check=True)
         print("Review preview:", x.output)
     elif x.cmd == "merge":
-        if len(x.sources) < 2 or x.output.suffix.lower() != ".mp4" or x.output.exists() or not all(pth.is_file() for pth in x.sources):
-            p.error("Provide two or more existing local clips and a new MP4 output")
+        if len(x.sources) < 1 or x.output.suffix.lower() != ".mp4" or x.output.exists() or not all(pth.is_file() for pth in x.sources):
+            p.error("Provide existing local clips and a new MP4 output")
         width, height = {"1080p": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}[x.resolution]
         if x.orientation == "portrait":
             width, height = height, width
