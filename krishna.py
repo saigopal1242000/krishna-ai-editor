@@ -139,10 +139,12 @@ def main():
         scenes = json.loads(subprocess.check_output(cli + ["scenes", source], text=True, timeout=650))
         quality = json.loads(subprocess.check_output(cli + ["quality", source], text=True, timeout=150))
         cuts = [v for v in scenes["candidate_cuts_seconds"] if 0 < v < duration]
-        boundaries = [0, *cuts, duration]
-        lengths = [b-a for a,b in zip(boundaries, boundaries[1:])]
+        from reference_metrics import pacing_metrics
+        cuts = sorted(set(cuts))
+        pacing = pacing_metrics(duration, cuts)
+        lengths = pacing["shot_lengths"]
         samples = quality["samples"]
-        print(json.dumps({"method":"reference-technical-heuristics","duration":duration,"video":metadata["video"],"candidate_cuts_seconds":cuts,"shot_lengths_seconds":lengths,"mean_shot_length":duration/len(lengths),"mean_luma":sum(v["mean_luma"] for v in samples)/len(samples),"limitations":"Candidate cuts and sampled exposure only; no semantic or typography recognition"}, indent=2))
+        print(json.dumps({"method":"reference-technical-heuristics","duration":duration,"video":metadata["video"],"candidate_cuts_seconds":cuts,"shot_lengths_seconds":lengths,"mean_shot_length":pacing["mean_shot_seconds"],"pacing":pacing,"mean_luma":sum(v["mean_luma"] for v in samples)/len(samples),"limitations":"Candidate cuts and sampled exposure only; no semantic or typography recognition"}, indent=2))
     elif x.cmd == "grade":
         if not x.source.is_file() or x.output.exists() or x.output.suffix.lower() != ".mp4":
             p.error("Provide existing footage and a new MP4 preview")
