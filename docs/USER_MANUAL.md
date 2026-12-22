@@ -82,8 +82,16 @@ Approval records a SHA-256 digest of the preview. Changing its bytes invalidates
 ## 7. Privacy and cost
 Current processing runs locally. Do not commit client footage, credentials or approval files to public GitHub. Use media you have permission to edit. Optional future Adobe integrations require separate Adobe licenses. Third-party tools have their own licenses.
 
+## 7a. Experimental desktop interface
+
+From the repository folder, with Python and Tkinter available, run:
+```sh
+python krishna_gui.py
+```
+Import footage and optionally a reference video, enter preview duration, then generate a new MP4. Watch it in the local player before approving the exact preview and exporting. Save project creates a new JSON file containing source paths, reference path and duration; Open project restores these settings, not an approved preview. Keep media in its original location. Changes to footage, reference or duration require a new preview. GUI interaction has not yet been verified on installed macOS or Windows systems.
+
 ## 8. Planned features — not available yet
-Local AI planning, natural-language editing, automatic subtitles, editable professional timelines, advanced VFX, Premiere Pro, After Effects, MCP, and a desktop interface. This manual will need updating as these features are implemented. Basic macOS and Windows CI tests have passed; actual rendering on those operating systems and fresh installations still need verification. Linux CI exercises synthetic media rendering.
+Local AI planning, natural-language editing, automatic subtitles, editable professional timelines, advanced VFX, Premiere Pro, After Effects, MCP, and a professional editable desktop timeline. An experimental desktop interface exists as described above. This manual will need updating as these features are implemented. Basic macOS and Windows CI tests have passed; actual rendering on those operating systems and fresh installations still need verification. Linux CI exercises synthetic media rendering.
 
 ## 9. Support
 Report reproducible issues through https://github.com/saigopal1242000/krishna-ai-editor/issues. Include OS, Python and FFmpeg versions, command and sanitized error output. Do not include private footage or secrets.
