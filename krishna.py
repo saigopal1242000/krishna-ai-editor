@@ -12,6 +12,8 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("quality", help="Sample exposure and edge detail")
+    a.add_argument("source", type=Path)
     a = s.add_parser("auto-preview", help="Build a draft preview from technically ranked footage")
     a.add_argument("output", type=Path)
     a.add_argument("sources", type=Path, nargs="+")
@@ -52,7 +54,25 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "auto-preview":
+    if x.cmd == "quality":
+        if not x.source.is_file():
+            p.error("Provide existing local footage")
+        result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(x.source.resolve()), "-map", "0:v:0", "-an", "-vf", "fps=1,scale=160:90,format=gray", "-frames:v", "60", "-f", "rawvideo", "-"], capture_output=True, check=True, timeout=120)
+        size = 160 * 90
+        samples = []
+        for offset in range(0, len(result.stdout) - size + 1, size):
+            frame = result.stdout[offset:offset+size]
+            mean = sum(frame) / size
+            dark = sum(v < 32 for v in frame) / size
+            bright = sum(v > 223 for v in frame) / size
+            edges = [4*frame[i]-frame[i-1]-frame[i+1]-frame[i-160]-frame[i+160] for i in range(161,size-160) if 0 < i % 160 < 159]
+            avg = sum(edges)/len(edges)
+            variance = sum((v-avg)**2 for v in edges)/len(edges)
+            samples.append({"mean_luma": round(mean,2), "dark_fraction": round(dark,4), "bright_fraction": round(bright,4), "edge_variance": round(variance,2)})
+        if not samples:
+            p.error("No sampled frames")
+        print(json.dumps({"method":"sampled-grayscale-heuristics","source":str(x.source),"samples":samples}, indent=2))
+    elif x.cmd == "auto-preview":
         if not all(map(math.isfinite, (x.duration, x.shot_length))) or min(x.duration, x.shot_length) <= 0 or x.output.suffix.lower() != ".mp4" or x.output.exists():
             p.error("Provide positive finite durations and a new MP4 output")
         cli = [sys.executable, str(Path(__file__).resolve())]
