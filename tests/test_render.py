@@ -29,3 +29,28 @@ class RenderTests(unittest.TestCase):
                     self.assertEqual(video["avg_frame_rate"], "25/1")
                     self.assertAlmostEqual(float(info["format"]["duration"]), 0.4, delta=0.08)
             self.assertEqual([p.read_bytes() for p in sources], originals)
+
+    def test_audio_and_mute(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            tone, silent = root / "tone.mp4", root / "silent.mp4"
+            base = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=30:d=1"]
+            subprocess.run(base + ["-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=1", "-c:v", "libx264", "-c:a", "aac", "-shortest", str(tone)], check=True)
+            subprocess.run(base + ["-c:v", "libx264", str(silent)], check=True)
+            for mute in (False, True):
+                output = root / ("muted.mp4" if mute else "audio.mp4")
+                subprocess.run([sys.executable, str(CLI), "merge", str(output), str(tone), str(silent)] + (["--mute"] if mute else []), check=True)
+                info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(output)]))
+                audio = [s for s in info["streams"] if s["codec_type"] == "audio"]
+                self.assertEqual(len(audio), 0 if mute else 1)
+                self.assertAlmostEqual(float(info["format"]["duration"]), 2, delta=0.15)
+                if not mute:
+                    self.assertEqual(audio[0]["sample_rate"], "48000")
+                    self.assertEqual(audio[0]["channels"], 2)
+                    import array
+                    pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-map", "0:a:0", "-ac", "1", "-ar", "8000", "-f", "s16le", "-"])
+                    samples = array.array("h", pcm)
+                    if sys.byteorder != "little":
+                        samples.byteswap()
+                    self.assertGreater(max(abs(v) for v in samples[2000:6000]), 100)
+                    self.assertLess(max(abs(v) for v in samples[11000:15000]), 100)
