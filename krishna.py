@@ -12,6 +12,11 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("dissolve", help="Cross-dissolve two clips into a silent preview")
+    a.add_argument("first", type=Path)
+    a.add_argument("second", type=Path)
+    a.add_argument("output", type=Path)
+    a.add_argument("--seconds", type=float, default=0.5)
     a = s.add_parser("fade", help="Render a preview with cinematic fade in and out")
     a.add_argument("source", type=Path)
     a.add_argument("output", type=Path)
@@ -70,7 +75,27 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "fade":
+    if x.cmd == "dissolve":
+        if not all(q.is_file() for q in (x.first,x.second)) or x.output.exists() or x.output.suffix.lower() != ".mp4" or not math.isfinite(x.seconds) or x.seconds <= 0:
+            p.error("Provide two local clips, new MP4 output and positive finite dissolve duration")
+        durations = []
+        for source in (x.first,x.second):
+            probe = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration:format=duration","-of","json",str(source.resolve())],text=True,timeout=60))
+            try:
+                d = float(probe["streams"][0].get("duration") or probe.get("format",{}).get("duration"))
+            except (KeyError,IndexError,ValueError,TypeError):
+                p.error("Both clips require known video durations")
+            if not math.isfinite(d) or d <= x.seconds:
+                p.error("Dissolve must be shorter than both clips")
+            durations.append(d)
+        norm = "fps=30,scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv444p,settb=AVTB,setpts=PTS-STARTPTS"
+        vf = f"[0:v]{norm}[a];[1:v]{norm}[b];[a][b]xfade=transition=fade:duration={x.seconds}:offset={durations[0]-x.seconds},format=yuv420p[v]"
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            staged = Path(directory)/"dissolve.mp4"
+            subprocess.run(["ffmpeg","-nostdin","-n","-filter_complex_threads","1","-i",str(x.first.resolve()),"-i",str(x.second.resolve()),"-filter_complex",vf,"-map","[v]","-an","-c:v","libx264","-crf","18",str(staged)],check=True,timeout=1800)
+            os.link(staged,x.output)
+        print("Silent portrait dissolve preview; explicit approval required:",x.output)
+    elif x.cmd == "fade":
         if not x.source.is_file() or x.output.exists() or x.output.suffix.lower() != ".mp4" or not math.isfinite(x.seconds) or x.seconds <= 0:
             p.error("Provide local footage, new MP4 output and positive finite fade duration")
         probe = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration:format=duration","-of","json",str(x.source.resolve())],text=True,timeout=60))
