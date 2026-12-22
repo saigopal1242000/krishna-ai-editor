@@ -1,5 +1,5 @@
 """Local preview and approval prototype."""
-import argparse, hashlib, math, os, subprocess, tempfile
+import argparse, hashlib, json, math, os, subprocess, tempfile
 from pathlib import Path
 
 def digest(path):
@@ -12,6 +12,8 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("inspect", help="Inspect local media for editing decisions")
+    a.add_argument("sources", type=Path, nargs="+")
     a = s.add_parser("preview")
     a.add_argument("source", type=Path)
     a.add_argument("output", type=Path)
@@ -32,7 +34,18 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "preview":
+    if x.cmd == "inspect":
+        reports = []
+        for source in x.sources:
+            if not source.is_file():
+                p.error("Inspect requires existing local media files")
+            result = subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(source.resolve())], check=True, capture_output=True, text=True)
+            info = json.loads(result.stdout)
+            video = next((v for v in info.get("streams", []) if v.get("codec_type") == "video"), None)
+            audio = next((v for v in info.get("streams", []) if v.get("codec_type") == "audio"), None)
+            reports.append({"source": str(source), "duration": info.get("format", {}).get("duration"), "video": {k: video.get(k) for k in ("width", "height", "avg_frame_rate", "codec_name") } if video else None, "audio": {k: audio.get(k) for k in ("codec_name", "sample_rate", "channels")} if audio else None})
+        print(json.dumps(reports, indent=2))
+    elif x.cmd == "preview":
         if not all(map(math.isfinite, (x.start, x.duration))) or x.start < 0 or x.duration <= 0 or x.output.exists():
             p.error("Invalid range or output already exists")
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-c:v", "libx264", "-c:a", "aac", str(x.output.resolve())], check=True)
