@@ -91,6 +91,15 @@ def main():
         with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
             root = Path(directory)
             for i, source in enumerate(x.sources):
+                timing = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "json", str(source.resolve())], check=True, capture_output=True, text=True)
+                metadata = json.loads(timing.stdout)
+                streams = metadata.get("streams", [])
+                if not streams:
+                    p.error("Each merge input must contain video")
+                duration = float(streams[0].get("duration") or metadata.get("format", {}).get("duration"))
+                if not math.isfinite(duration) or duration <= 0:
+                    p.error("Invalid video duration")
+                duration = max(1, round(duration * x.fps)) / x.fps
                 command = ["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve())]
                 if x.mute:
                     audio = ["-map", "0:v:0", "-an"]
@@ -101,12 +110,12 @@ def main():
                     else:
                         command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                         audio = ["-map", "0:v:0", "-map", "1:a:0"]
-                    audio += ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-shortest"]
+                    audio += ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-t", str(duration)]
                 subprocess.run(command + audio + ["-vf", video_filter, "-c:v", "libx264", "-crf", str(x.crf), "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
             manifest = root / "clips.txt"
             manifest.write_text("".join(f"file clip{i}.mp4\n" for i in range(len(x.sources))), encoding="utf-8")
             staged = root / "merged.mp4"
-            subprocess.run(["ffmpeg", "-nostdin", "-n", "-f", "concat", "-safe", "1", "-i", str(manifest), "-c", "copy", str(staged)], check=True)
+            subprocess.run(["ffmpeg", "-nostdin", "-n", "-f", "concat", "-safe", "1", "-i", str(manifest), "-c:v", "copy", "-c:a", "aac", str(staged)], check=True)
             os.link(staged, x.output)
         print("Review merged preview:", x.output)
     else:
