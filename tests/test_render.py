@@ -137,3 +137,17 @@ class RenderTests(unittest.TestCase):
             rejected = subprocess.run(command + ["auto-preview", str(insufficient), str(sources[0]), "--duration", "10"], capture_output=True)
             self.assertNotEqual(rejected.returncode, 0)
             self.assertFalse(insufficient.exists())
+
+    def test_quality_exposure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for color, key in [("black", "dark_fraction"), ("white", "bright_fraction")]:
+                source = root / (color + ".mp4")
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=25:d=2", "-c:v", "libx264", str(source)], check=True)
+                original = source.read_bytes()
+                report = json.loads(subprocess.check_output([sys.executable, str(CLI), "quality", str(source)]))
+                self.assertTrue(report["samples"])
+                for sample in report["samples"]:
+                    self.assertGreater(sample[key], 0.95)
+                    self.assertLess(sample["edge_variance"], 1)
+                self.assertEqual(source.read_bytes(), original)
