@@ -1,5 +1,5 @@
 """Local preview and approval prototype."""
-import argparse, hashlib, json, math, os, platform, shutil, subprocess, sys, tempfile
+import argparse, hashlib, json, math, os, platform, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 def digest(path):
@@ -12,6 +12,9 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("scenes", help="Detect candidate scene cuts using FFmpeg")
+    a.add_argument("source", type=Path)
+    a.add_argument("--threshold", type=float, default=0.35)
     s.add_parser("doctor", help="Check local editing dependencies")
     a = s.add_parser("plan", help="Generate a deterministic draft timeline")
     a.add_argument("sources", type=Path, nargs="+")
@@ -39,7 +42,21 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "doctor":
+    if x.cmd == "scenes":
+        if not x.source.is_file() or not math.isfinite(x.threshold) or not 0 < x.threshold <= 1:
+            p.error("Provide a local video and a threshold in (0, 1]")
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-v", "info", "-i", str(x.source.resolve()), "-map", "0:v:0", "-an", "-vf", f"scale=320:-2,select='gt(scene,{x.threshold})',showinfo", "-f", "null", "-"], cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=600, check=True)
+        cuts = []
+        for line in result.stderr.splitlines():
+            if "Parsed_showinfo" in line:
+                match = re.search(r"pts_time:([0-9.eE+-]+)", line)
+                if match:
+                    value = float(match.group(1))
+                    if math.isfinite(value) and value > 0:
+                        cuts.append(value)
+        print(json.dumps({"source": str(x.source), "method": "ffmpeg-scene-change", "threshold": x.threshold, "candidate_cuts_seconds": sorted(set(cuts))}, indent=2))
+    elif x.cmd == "doctor":
         tools = {}
         for name in ("ffmpeg", "ffprobe"):
             executable = shutil.which(name)
