@@ -110,3 +110,30 @@ class RenderTests(unittest.TestCase):
                 self.assertGreater(report["clips"][0]["score"], report["clips"][1]["score"])
                 self.assertTrue(all(0 <= clip["score"] <= 100 for clip in report["clips"]))
             self.assertEqual([p.read_bytes() for p in (portrait, landscape)], originals)
+
+    def test_automatic_preview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = [root / "a.mp4", root / "b.mp4"]
+            for source, color in zip(sources, ("red", "blue")):
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=180x320:r=30:d=1", "-c:v", "libx264", str(source)], check=True)
+            originals = [p.read_bytes() for p in sources]
+            output = root / "V1.mp4"
+            command = [sys.executable, str(CLI)]
+            subprocess.run(command + ["auto-preview", str(output), *map(str, sources), "--duration", "1", "--shot-length", "0.5"], check=True)
+            info = json.loads(subprocess.check_output(["ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json", str(output)]))
+            video = next(s for s in info["streams"] if s["codec_type"] == "video")
+            self.assertEqual((video["width"], video["height"]), (1080, 1920))
+            self.assertAlmostEqual(float(info["format"]["duration"]), 1, delta=0.12)
+            final = root / "final.mp4"
+            rejected = subprocess.run(command + ["export", str(output), str(final)], capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertFalse(final.exists())
+            self.assertEqual([p.read_bytes() for p in sources], originals)
+            single = root / "single.mp4"
+            subprocess.run(command + ["auto-preview", str(single), str(sources[0]), "--duration", "0.5"], check=True)
+            self.assertTrue(single.is_file())
+            insufficient = root / "insufficient.mp4"
+            rejected = subprocess.run(command + ["auto-preview", str(insufficient), str(sources[0]), "--duration", "10"], capture_output=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertFalse(insufficient.exists())
