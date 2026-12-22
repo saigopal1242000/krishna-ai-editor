@@ -24,6 +24,7 @@ def main():
     a.add_argument("--orientation", choices=["landscape", "portrait"], default="landscape")
     a.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60], default=30)
     a.add_argument("--crf", type=int, choices=range(16, 29), default=18)
+    a.add_argument("--mute", action="store_true", help="Remove audio from merged preview")
     a = s.add_parser("approve")
     a.add_argument("preview", type=Path)
     a.add_argument("--confirm", required=True)
@@ -46,13 +47,24 @@ def main():
         with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
             root = Path(directory)
             for i, source in enumerate(x.sources):
-                subprocess.run(["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-vf", video_filter, "-c:v", "libx264", "-crf", str(x.crf), "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
+                command = ["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve())]
+                if x.mute:
+                    audio = ["-map", "0:v:0", "-an"]
+                else:
+                    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=index", "-of", "csv=p=0", str(source.resolve())], check=True, capture_output=True, text=True)
+                    if probe.stdout.strip():
+                        audio = ["-map", "0:v:0", "-map", "0:a:0", "-af", "apad"]
+                    else:
+                        command += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+                        audio = ["-map", "0:v:0", "-map", "1:a:0"]
+                    audio += ["-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k", "-shortest"]
+                subprocess.run(command + audio + ["-vf", video_filter, "-c:v", "libx264", "-crf", str(x.crf), "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
             manifest = root / "clips.txt"
             manifest.write_text("".join(f"file clip{i}.mp4\n" for i in range(len(x.sources))), encoding="utf-8")
             staged = root / "merged.mp4"
             subprocess.run(["ffmpeg", "-nostdin", "-n", "-f", "concat", "-safe", "1", "-i", str(manifest), "-c", "copy", str(staged)], check=True)
             os.link(staged, x.output)
-        print("Review silent merged preview:", x.output)
+        print("Review merged preview:", x.output)
     else:
         token = x.preview.with_name(x.preview.name + ".approval")
         if x.cmd == "approve":
