@@ -12,6 +12,9 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("grade", help="Render a conservative automatic exposure correction preview")
+    a.add_argument("source", type=Path)
+    a.add_argument("output", type=Path)
     a = s.add_parser("quality", help="Sample exposure and edge detail")
     a.add_argument("source", type=Path)
     a = s.add_parser("auto-preview", help="Build a draft preview from technically ranked footage")
@@ -54,7 +57,21 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "quality":
+    if x.cmd == "grade":
+        if not x.source.is_file() or x.output.exists() or x.output.suffix.lower() != ".mp4":
+            p.error("Provide existing footage and a new MP4 preview")
+        cli = [sys.executable, str(Path(__file__).resolve())]
+        report = json.loads(subprocess.check_output(cli + ["quality", str(x.source)], text=True, timeout=150))
+        samples = report["samples"]
+        mean = sum(v["mean_luma"] for v in samples) / len(samples)
+        # Conservative correction; do not attempt to recover clipped highlights.
+        brightness = max(-0.08, min(0.08, (110 - mean) / 255 * 0.25))
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            staged = Path(directory) / "graded.mp4"
+            subprocess.run(["ffmpeg", "-nostdin", "-n", "-i", str(x.source.resolve()), "-map", "0:v:0", "-map", "0:a:0?", "-vf", f"eq=brightness={brightness:.6f}", "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", str(staged)], check=True, timeout=1800)
+            os.link(staged, x.output)
+        print(json.dumps({"method":"conservative-exposure-correction","brightness":brightness,"preview":str(x.output),"approval_required":True}))
+    elif x.cmd == "quality":
         if not x.source.is_file():
             p.error("Provide existing local footage")
         result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(x.source.resolve()), "-map", "0:v:0", "-an", "-vf", "fps=1,scale=160:90,format=gray", "-frames:v", "60", "-f", "rawvideo", "-"], capture_output=True, check=True, timeout=120)
