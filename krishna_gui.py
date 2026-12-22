@@ -27,10 +27,15 @@ def main():
     ttk.Label(root, text="KRISHNA AI EDITOR", font=("TkDefaultFont", 20)).pack(pady=12)
     clips = tk.Listbox(root, height=7)
     clips.pack(fill="both", padx=16)
+    def invalidate(*_):
+        nonlocal preview
+        preview = None
+        status.set("Settings changed; generate a new preview")
     def choose():
         if busy:
             return
         for path in filedialog.askopenfilenames(filetypes=[("Video", "*.mp4 *.mov *.mkv"), ("All files", "*")]):
+            invalidate()
             sources.append(path)
             clips.insert(tk.END, path)
     def run(args, callback):
@@ -125,13 +130,19 @@ def main():
         except (OSError, RuntimeError) as exc:
             messagebox.showerror("Krishna", str(exc))
     def generate():
+        nonlocal preview
         if busy or not sources:
             return
         output = filedialog.asksaveasfilename(defaultextension=".mp4")
         if not output:
             return
+        preview = None
+        settings = (tuple(sources), reference.get(), duration.get())
         def done():
             nonlocal preview
+            if settings != (tuple(sources), reference.get(), duration.get()):
+                status.set("Settings changed during rendering; generate a new preview")
+                return
             preview = output
             status.set("Preview ready: " + output)
         args = ["auto-preview", output, *sources, "--duration", duration.get(), "--quality-aware"]
@@ -165,6 +176,8 @@ def main():
     ttk.Button(root, text="Approve exact preview", command=approve).pack(pady=6)
     ttk.Button(root, text="Export approved preview", command=export).pack()
     ttk.Label(root, textvariable=status, wraplength=680).pack(pady=12)
+    reference.trace_add("write", invalidate)
+    duration.trace_add("write", invalidate)
     root.after(150, poll)
     root.mainloop()
 
