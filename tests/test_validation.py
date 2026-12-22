@@ -30,3 +30,29 @@ class PreviewValidationTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(output.read_bytes(), b'existing')
             self.assertEqual(source.read_bytes(), b'original')
+
+    def test_missing_source_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = subprocess.run([sys.executable, str(CLI), "preview", str(root / "missing.mp4"), str(root / "out.mp4"), "--duration", "1"], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse((root / "out.mp4").exists())
+
+    def test_approval_symlink_does_not_overwrite_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            preview = root / "preview.mp4"
+            preview.write_bytes(b"preview")
+            original = root / "original.txt"
+            original.write_bytes(b"preserve")
+            token = root / "preview.mp4.approval"
+            try:
+                token.symlink_to(original)
+            except (OSError, NotImplementedError):
+                self.skipTest("Symlinks unavailable")
+            result = subprocess.run([sys.executable, str(CLI), "export", str(preview), str(root / "out.mp4")], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            result = subprocess.run([sys.executable, str(CLI), "approve", str(preview), "--confirm", "APPROVE"], capture_output=True)
+            self.assertEqual(result.returncode, 0)
+            self.assertFalse(token.is_symlink())
+            self.assertEqual(original.read_bytes(), b"preserve")
