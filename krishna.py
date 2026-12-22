@@ -1,5 +1,5 @@
 """Local preview and approval prototype."""
-import argparse, hashlib, json, math, os, subprocess, tempfile
+import argparse, hashlib, json, math, os, platform, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 def digest(path):
@@ -12,6 +12,7 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    s.add_parser("doctor", help="Check local editing dependencies")
     a = s.add_parser("plan", help="Generate a deterministic draft timeline")
     a.add_argument("sources", type=Path, nargs="+")
     a.add_argument("--duration", type=float, default=30)
@@ -38,7 +39,24 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "plan":
+    if x.cmd == "doctor":
+        tools = {}
+        for name in ("ffmpeg", "ffprobe"):
+            executable = shutil.which(name)
+            entry = {"available": False, "path": executable}
+            if executable:
+                try:
+                    result = subprocess.run([executable, "-version"], capture_output=True, text=True, timeout=10)
+                    entry["available"] = result.returncode == 0
+                    entry["version"] = result.stdout.splitlines()[0] if result.stdout else None
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            tools[name] = entry
+        ready = sys.version_info >= (3, 10) and all(v["available"] for v in tools.values())
+        print(json.dumps({"os": platform.system(), "architecture": platform.machine(), "python": platform.python_version(), "tools": tools, "dependencies_ready": ready}, indent=2))
+        if not ready:
+            raise SystemExit(1)
+    elif x.cmd == "plan":
         if not all(map(math.isfinite, (x.duration, x.shot_length))) or min(x.duration, x.shot_length) <= 0:
             p.error("Duration and shot length must be positive and finite")
         timeline = []
