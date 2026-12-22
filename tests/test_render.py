@@ -201,3 +201,15 @@ class RenderTests(unittest.TestCase):
             subprocess.run(cli + ["export", str(output), str(final)], check=True)
             self.assertEqual(output.read_bytes(), final.read_bytes())
             self.assertEqual([p.read_bytes() for p in sources], originals)
+
+    def test_reference_analysis(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "reference.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=1", "-f", "lavfi", "-i", "color=white:s=320x180:r=25:d=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            report = json.loads(subprocess.check_output([sys.executable, str(CLI), "reference", str(source)]))
+            self.assertAlmostEqual(report["duration"], 2, delta=0.08)
+            self.assertTrue(any(abs(v-1)<0.08 for v in report["candidate_cuts_seconds"]))
+            self.assertAlmostEqual(sum(report["shot_lengths_seconds"]), report["duration"])
+            self.assertAlmostEqual(report["mean_shot_length"], 1, delta=0.08)
+            self.assertEqual(source.read_bytes(), original)
