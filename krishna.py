@@ -17,6 +17,9 @@ def main():
     a.add_argument("output", type=Path)
     a.add_argument("--start", type=float, default=0)
     a.add_argument("--duration", type=float, required=True)
+    a = s.add_parser("merge")
+    a.add_argument("output", type=Path)
+    a.add_argument("sources", type=Path, nargs="+")
     a = s.add_parser("approve")
     a.add_argument("preview", type=Path)
     a.add_argument("--confirm", required=True)
@@ -29,6 +32,19 @@ def main():
             p.error("Invalid range or output already exists")
         subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-c:v", "libx264", "-c:a", "aac", str(x.output.resolve())], check=True)
         print("Review preview:", x.output)
+    elif x.cmd == "merge":
+        if len(x.sources) < 2 or x.output.suffix.lower() != ".mp4" or x.output.exists() or not all(pth.is_file() for pth in x.sources):
+            p.error("Provide two or more existing local clips and a new MP4 output")
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            root = Path(directory)
+            for i, source in enumerate(x.sources):
+                subprocess.run(["ffmpeg", "-nostdin", "-n", "-i", str(source.resolve()), "-map", "0:v:0", "-an", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(root / f"clip{i}.mp4")], check=True)
+            manifest = root / "clips.txt"
+            manifest.write_text("".join(f"file clip{i}.mp4\n" for i in range(len(x.sources))), encoding="utf-8")
+            staged = root / "merged.mp4"
+            subprocess.run(["ffmpeg", "-nostdin", "-n", "-f", "concat", "-safe", "1", "-i", str(manifest), "-c", "copy", str(staged)], check=True)
+            os.link(staged, x.output)
+        print("Review silent merged preview:", x.output)
     else:
         token = x.preview.with_name(x.preview.name + ".approval")
         if x.cmd == "approve":
