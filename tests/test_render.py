@@ -85,3 +85,14 @@ class RenderTests(unittest.TestCase):
             self.assertFalse(incomplete["complete"])
             self.assertAlmostEqual(incomplete["planned_duration"], 1.5)
             self.assertEqual([p.read_bytes() for p in sources], originals)
+
+    def test_scene_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "scenes.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=320x240:r=25:d=1", "-f", "lavfi", "-i", "color=c=white:s=320x240:r=25:d=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            report = json.loads(subprocess.check_output([sys.executable, str(CLI), "scenes", str(source)]))
+            self.assertTrue(any(abs(t - 1) <= 0.08 for t in report["candidate_cuts_seconds"]))
+            self.assertEqual(source.read_bytes(), original)
+            invalid = subprocess.run([sys.executable, str(CLI), "scenes", str(source), "--threshold", "nan"], capture_output=True)
+            self.assertNotEqual(invalid.returncode, 0)
