@@ -213,3 +213,15 @@ class RenderTests(unittest.TestCase):
             self.assertAlmostEqual(sum(report["shot_lengths_seconds"]), report["duration"])
             self.assertAlmostEqual(report["mean_shot_length"], 1, delta=0.08)
             self.assertEqual(source.read_bytes(), original)
+
+    def test_preview_beyond_end(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source.mp4"
+            output = root / "empty.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x180:r=25:d=1", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            result = subprocess.run([sys.executable, str(CLI), "preview", str(source), str(output), "--start", "10", "--duration", "1"], capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+            self.assertEqual(source.read_bytes(), original)
