@@ -169,3 +169,16 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
             self.assertNotEqual(subprocess.run(cli + ["export", str(output), str(root / "final.mp4")], capture_output=True).returncode, 0)
             self.assertNotEqual(subprocess.run(cli + ["grade", str(source), str(output)], capture_output=True).returncode, 0)
+
+    def test_exposure_aware_ranking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = [root / "black.mp4", root / "balanced.mp4"]
+            for source, color in zip(sources, ("black", "0x808080")):
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=25:d=2", "-c:v", "libx264", str(source)], check=True)
+            originals = [p.read_bytes() for p in sources]
+            report = json.loads(subprocess.check_output([sys.executable, str(CLI), "rank", *map(str, sources), "--orientation", "landscape", "--quality-aware"]))
+            self.assertEqual(report["method"], "metadata-and-exposure-heuristic")
+            self.assertEqual(Path(report["clips"][0]["source"]), sources[1].resolve())
+            self.assertGreater(report["clips"][0]["exposure_score"], report["clips"][1]["exposure_score"])
+            self.assertEqual([p.read_bytes() for p in sources], originals)
