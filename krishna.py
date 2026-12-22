@@ -24,6 +24,7 @@ def main():
     a.add_argument("--shot-length", type=float, default=3)
     a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
     a.add_argument("--resolution", choices=["1080p", "2k", "4k"], default="1080p")
+    a.add_argument("--quality-aware", action="store_true", help="Use exposure-aware shot ranking")
     a = s.add_parser("rank", help="Rank clips by basic technical metadata")
     a.add_argument("sources", type=Path, nargs="+")
     a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
@@ -94,7 +95,7 @@ def main():
         if not all(map(math.isfinite, (x.duration, x.shot_length))) or min(x.duration, x.shot_length) <= 0 or x.output.suffix.lower() != ".mp4" or x.output.exists():
             p.error("Provide positive finite durations and a new MP4 output")
         cli = [sys.executable, str(Path(__file__).resolve())]
-        ranked = json.loads(subprocess.check_output(cli + ["rank", *map(str, x.sources), "--orientation", x.orientation], text=True))
+        ranked = json.loads(subprocess.check_output(cli + ["rank", *map(str, x.sources), "--orientation", x.orientation] + (["--quality-aware"] if x.quality_aware else []), text=True))
         plan = json.loads(subprocess.check_output(cli + ["plan", *[v["source"] for v in ranked["clips"]], "--duration", str(x.duration), "--shot-length", str(x.shot_length)], text=True))
         if not plan["complete"]:
             p.error("Insufficient footage for requested duration")
