@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 name = "krishna-ai-editor"
 version = "0.1.0"
 requires-python = ">=3.10"
+license = {file = "LICENSE"}
 [project.scripts]
 krishna = "krishna:main"
 [tool.setuptools]
-py-modules = ["krishna", "reference_metrics", "adobe_contract"]
+py-modules = ["krishna", "reference_metrics", "adobe_contract", "audio_metrics"]
