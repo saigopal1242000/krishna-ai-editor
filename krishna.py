@@ -27,6 +27,7 @@ def main():
     a = s.add_parser("rank", help="Rank clips by basic technical metadata")
     a.add_argument("sources", type=Path, nargs="+")
     a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
+    a.add_argument("--quality-aware", action="store_true", help="Include sampled exposure in ranking")
     a = s.add_parser("scenes", help="Detect candidate scene cuts using FFmpeg")
     a.add_argument("source", type=Path)
     a.add_argument("--threshold", type=float, default=0.35)
@@ -131,11 +132,20 @@ def main():
             resolution = min(1, width * height / (1920 * 1080))
             length = min(1, duration / 3)
             score = round(100 * (0.5 * fit + 0.3 * resolution + 0.2 * length), 2)
-            ranked.append({"source": str(source.resolve()), "score": score, "width": width, "height": height, "duration": duration, "aspect_fit": round(fit, 4)})
+            entry = {"source": str(source.resolve()), "score": score, "width": width, "height": height, "duration": duration, "aspect_fit": round(fit, 4)}
+            if x.quality_aware:
+                cli = [sys.executable, str(Path(__file__).resolve())]
+                report = json.loads(subprocess.check_output(cli + ["quality", str(source)], text=True, timeout=150))
+                samples = report["samples"]
+                clipping = sum(v["dark_fraction"] + v["bright_fraction"] for v in samples) / len(samples)
+                exposure_score = max(0, 1 - clipping)
+                entry["exposure_score"] = round(exposure_score * 100, 2)
+                entry["score"] = round(0.7 * score + 30 * exposure_score, 2)
+            ranked.append(entry)
         if not ranked:
             p.error("No usable video clips found")
         ranked.sort(key=lambda item: -item["score"])
-        print(json.dumps({"method": "technical-metadata-heuristic", "orientation": x.orientation, "clips": ranked}, indent=2))
+        print(json.dumps({"method": "metadata-and-exposure-heuristic" if x.quality_aware else "technical-metadata-heuristic", "orientation": x.orientation, "clips": ranked}, indent=2))
     elif x.cmd == "scenes":
         if not x.source.is_file() or not math.isfinite(x.threshold) or not 0 < x.threshold <= 1:
             p.error("Provide a local video and a threshold in (0, 1]")
