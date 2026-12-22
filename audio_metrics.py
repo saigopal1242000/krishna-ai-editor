@@ -17,3 +17,20 @@ def pcm_levels(samples):
             "rms_dbfs": 20 * math.log10(rms) if rms else None,
             "near_full_scale_fraction": clipped / len(samples),
             "sample_count": len(samples)}
+
+
+def energy_onsets(samples, sample_rate=16000):
+    """Return candidate energy rises, not verified musical beats."""
+    pcm_levels(samples)
+    if type(sample_rate) is not int or not 8000 <= sample_rate <= 48000:
+        raise ValueError("Unsupported sample rate")
+    hop = sample_rate // 50
+    energies = [sum(v*v for v in samples[i:i+hop])/hop
+                for i in range(0, len(samples)-hop+1, hop)]
+    candidates = []
+    for i in range(5, len(energies)):
+        baseline = sum(energies[i-5:i])/5
+        if energies[i] > max(0.0001, baseline*3) and (
+                not candidates or i*hop/sample_rate-candidates[-1] >= 0.15):
+            candidates.append(i*hop/sample_rate)
+    return candidates
