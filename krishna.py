@@ -12,6 +12,9 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("audio-levels", help="Analyze up to 60 seconds of local audio")
+    a.add_argument("source", type=Path)
+    a.add_argument("--seconds", type=int, choices=range(1,61), default=30)
     a = s.add_parser("dissolve", help="Cross-dissolve two clips into a silent preview")
     a.add_argument("first", type=Path)
     a.add_argument("second", type=Path)
@@ -75,7 +78,17 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "dissolve":
+    if x.cmd == "audio-levels":
+        import struct
+        from audio_metrics import pcm_levels
+        if not x.source.is_file():
+            p.error("Expected existing local media")
+        raw = subprocess.check_output(["ffmpeg","-nostdin","-v","error","-i",str(x.source.resolve()),"-map","0:a:0","-t",str(x.seconds),"-ac","1","-ar","16000","-f","s16le","-"],timeout=120)
+        if not raw:
+            p.error("No audio samples decoded")
+        samples = [v[0]/32768.0 for v in struct.iter_unpack("<h",raw)]
+        print(json.dumps({"method":"mono-resampled-pcm","sample_rate":16000,**pcm_levels(samples)},indent=2))
+    elif x.cmd == "dissolve":
         if not all(q.is_file() for q in (x.first,x.second)) or x.output.exists() or x.output.suffix.lower() != ".mp4" or not math.isfinite(x.seconds) or x.seconds <= 0:
             p.error("Provide two local clips, new MP4 output and positive finite dissolve duration")
         durations = []
