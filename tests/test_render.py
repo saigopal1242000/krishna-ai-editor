@@ -96,3 +96,17 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
             invalid = subprocess.run([sys.executable, str(CLI), "scenes", str(source), "--threshold", "nan"], capture_output=True)
             self.assertNotEqual(invalid.returncode, 0)
+
+    def test_technical_ranking(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            portrait, landscape = root / "portrait.mp4", root / "landscape.mp4"
+            for source, size in [(portrait, "180x320"), (landscape, "320x180")]:
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c=blue:s={size}:r=25:d=1", "-c:v", "libx264", str(source)], check=True)
+            originals = [p.read_bytes() for p in (portrait, landscape)]
+            for orientation, expected in [("portrait", portrait), ("landscape", landscape)]:
+                report = json.loads(subprocess.check_output([sys.executable, str(CLI), "rank", str(portrait), str(landscape), "--orientation", orientation]))
+                self.assertEqual(Path(report["clips"][0]["source"]), expected.resolve())
+                self.assertGreater(report["clips"][0]["score"], report["clips"][1]["score"])
+                self.assertTrue(all(0 <= clip["score"] <= 100 for clip in report["clips"]))
+            self.assertEqual([p.read_bytes() for p in (portrait, landscape)], originals)
