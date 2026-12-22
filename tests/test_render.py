@@ -54,3 +54,16 @@ class RenderTests(unittest.TestCase):
                         samples.byteswap()
                     self.assertGreater(max(abs(v) for v in samples[2000:6000]), 100)
                     self.assertLess(max(abs(v) for v in samples[11000:15000]), 100)
+
+    def test_inspect_media(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "sample.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=320x240:r=30:d=1", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            report = json.loads(subprocess.check_output([sys.executable, str(CLI), "inspect", str(source)]))[0]
+            self.assertEqual(report["video"]["width"], 320)
+            self.assertEqual(report["video"]["height"], 240)
+            self.assertEqual(report["video"]["avg_frame_rate"], "30/1")
+            self.assertIsNone(report["audio"])
+            self.assertAlmostEqual(float(report["duration"]), 1, delta=0.1)
+            self.assertEqual(source.read_bytes(), original)
