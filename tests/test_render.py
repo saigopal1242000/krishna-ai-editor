@@ -238,3 +238,21 @@ class RenderTests(unittest.TestCase):
             self.assertAlmostEqual(samples[-1]["sample_time_seconds"], 1.8)
             self.assertGreater(max(s["frame_change"] for s in samples[1:]), 0.8)
             self.assertEqual(source.read_bytes(), original)
+
+    def test_cinematic_fade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "white.mp4", root / "fade.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:s=320x180:r=25:d=2", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            cli = [sys.executable, str(CLI)]
+            subprocess.run(cli + ["fade", str(source), str(output), "--seconds", "0.5"], check=True)
+            samples = json.loads(subprocess.check_output(cli + ["frames", str(output), "--fps", "10", "--seconds", "2"]))["samples"]
+            self.assertLess(samples[0]["mean_luma"], 60)
+            self.assertGreater(samples[10]["mean_luma"], 200)
+            self.assertLess(samples[-1]["mean_luma"], 100)
+            self.assertEqual(source.read_bytes(), original)
+            invalid = root / "invalid.mp4"
+            self.assertNotEqual(subprocess.run(cli + ["fade", str(source), str(invalid), "--seconds", "2"], capture_output=True).returncode, 0)
+            self.assertFalse(invalid.exists())
+            self.assertNotEqual(subprocess.run(cli + ["export", str(output), str(root / "final.mp4")], capture_output=True).returncode, 0)
