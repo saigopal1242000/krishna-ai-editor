@@ -224,6 +224,10 @@ def main():
         with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
             staged = Path(directory) / "preview.mp4"
             subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-c:a", "aac", str(staged)], check=True)
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "json", str(staged)], check=True, capture_output=True, text=True, timeout=60)
+            streams = json.loads(probe.stdout).get("streams", [])
+            if not streams or not str(streams[0].get("nb_read_packets", "")).isdigit() or int(streams[0]["nb_read_packets"]) <= 0:
+                p.error("Preview contains no video frames; check the requested time range")
             os.link(staged, x.output)
         print("Review preview:", x.output)
     elif x.cmd == "merge":
