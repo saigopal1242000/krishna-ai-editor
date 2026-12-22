@@ -171,7 +171,12 @@ def main():
     elif x.cmd == "preview":
         if not all(map(math.isfinite, (x.start, x.duration))) or x.start < 0 or x.duration <= 0 or x.output.exists():
             p.error("Invalid range or output already exists")
-        subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-c:v", "libx264", "-c:a", "aac", str(x.output.resolve())], check=True)
+        if not x.source.is_file() or x.output.suffix.lower() != ".mp4":
+            p.error("Provide an existing local video and new MP4 output")
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            staged = Path(directory) / "preview.mp4"
+            subprocess.run(["ffmpeg", "-nostdin", "-n", "-ss", str(x.start), "-i", str(x.source.resolve()), "-t", str(x.duration), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-c:a", "aac", str(staged)], check=True)
+            os.link(staged, x.output)
         print("Review preview:", x.output)
     elif x.cmd == "merge":
         if len(x.sources) < 1 or x.output.suffix.lower() != ".mp4" or x.output.exists() or not all(pth.is_file() for pth in x.sources):
@@ -215,11 +220,18 @@ def main():
         if x.cmd == "approve":
             if x.confirm != "APPROVE":
                 p.error("Explicit APPROVE required")
-            token.write_text(digest(x.preview), encoding="utf-8")
+            if not x.preview.is_file():
+                p.error("Preview must be an existing file")
+            with tempfile.TemporaryDirectory(dir=token.parent) as directory:
+                staged = Path(directory) / "approval"
+                staged.write_text(digest(x.preview), encoding="utf-8")
+                os.replace(staged, token)
         else:
-            if not token.exists() or token.read_text(encoding="utf-8") != digest(x.preview):
+            if not token.is_file() or token.is_symlink() or not x.preview.is_file():
                 p.error("Exact preview must be approved")
             expected = token.read_text(encoding="utf-8")
+            if expected != digest(x.preview):
+                p.error("Exact preview must be approved")
             fd, name = tempfile.mkstemp(dir=x.output.parent)
             try:
                 with os.fdopen(fd, "wb") as dst, x.preview.open("rb") as src:
