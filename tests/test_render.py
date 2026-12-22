@@ -67,3 +67,21 @@ class RenderTests(unittest.TestCase):
             self.assertIsNone(report["audio"])
             self.assertAlmostEqual(float(report["duration"]), 1, delta=0.1)
             self.assertEqual(source.read_bytes(), original)
+
+    def test_timeline_planning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = [root / "a.mp4", root / "b.mp4"]
+            for source in sources:
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=red:s=320x240:r=30:d=1", "-c:v", "libx264", str(source)], check=True)
+            originals = [p.read_bytes() for p in sources]
+            command = [sys.executable, str(CLI), "plan", *map(str, sources), "--shot-length", "0.75"]
+            plan = json.loads(subprocess.check_output(command + ["--duration", "1.25"]))
+            self.assertTrue(plan["complete"])
+            self.assertAlmostEqual(plan["planned_duration"], 1.25)
+            self.assertEqual([c["duration"] for c in plan["clips"]], [0.75, 0.5])
+            self.assertEqual([c["timeline_start"] for c in plan["clips"]], [0, 0.75])
+            incomplete = json.loads(subprocess.check_output(command + ["--duration", "3"]))
+            self.assertFalse(incomplete["complete"])
+            self.assertAlmostEqual(incomplete["planned_duration"], 1.5)
+            self.assertEqual([p.read_bytes() for p in sources], originals)
