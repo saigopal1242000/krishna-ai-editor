@@ -151,3 +151,21 @@ class RenderTests(unittest.TestCase):
                     self.assertGreater(sample[key], 0.95)
                     self.assertLess(sample["edge_variance"], 1)
                 self.assertEqual(source.read_bytes(), original)
+
+    def test_exposure_correction(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "dark.mp4"
+            output = root / "graded.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x303030:s=320x180:r=25:d=2", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            cli = [sys.executable, str(CLI)]
+            before = json.loads(subprocess.check_output(cli + ["quality", str(source)]))
+            result = json.loads(subprocess.check_output(cli + ["grade", str(source), str(output)]))
+            after = json.loads(subprocess.check_output(cli + ["quality", str(output)]))
+            self.assertGreater(result["brightness"], 0)
+            self.assertLessEqual(result["brightness"], 0.08)
+            self.assertGreater(after["samples"][0]["mean_luma"], before["samples"][0]["mean_luma"])
+            self.assertEqual(source.read_bytes(), original)
+            self.assertNotEqual(subprocess.run(cli + ["export", str(output), str(root / "final.mp4")], capture_output=True).returncode, 0)
+            self.assertNotEqual(subprocess.run(cli + ["grade", str(source), str(output)], capture_output=True).returncode, 0)
