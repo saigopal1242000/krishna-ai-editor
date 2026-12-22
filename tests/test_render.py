@@ -182,3 +182,22 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(Path(report["clips"][0]["source"]), sources[1].resolve())
             self.assertGreater(report["clips"][0]["exposure_score"], report["clips"][1]["exposure_score"])
             self.assertEqual([p.read_bytes() for p in sources], originals)
+
+    def test_quality_aware_auto_preview(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = [root / "dark.mp4", root / "balanced.mp4"]
+            for source, color in zip(sources, ("black", "0x808080")):
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={color}:s=320x180:r=25:d=2", "-c:v", "libx264", str(source)], check=True)
+            originals = [p.read_bytes() for p in sources]
+            cli = [sys.executable, str(CLI)]
+            output = root / "preview.mp4"
+            subprocess.run(cli + ["auto-preview", str(output), *map(str, sources), "--duration", "1", "--orientation", "landscape", "--quality-aware"], check=True)
+            report = json.loads(subprocess.check_output(cli + ["quality", str(output)]))
+            self.assertGreater(report["samples"][0]["mean_luma"], 80)
+            final = root / "final.mp4"
+            self.assertNotEqual(subprocess.run(cli + ["export", str(output), str(final)], capture_output=True).returncode, 0)
+            subprocess.run(cli + ["approve", str(output), "--confirm", "APPROVE"], check=True)
+            subprocess.run(cli + ["export", str(output), str(final)], check=True)
+            self.assertEqual(output.read_bytes(), final.read_bytes())
+            self.assertEqual([p.read_bytes() for p in sources], originals)
