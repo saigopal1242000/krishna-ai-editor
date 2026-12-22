@@ -8,4 +8,4 @@ requires-python = ">=3.10"
 [project.scripts]
 krishna = "krishna:main"
 [tool.setuptools]
-py-modules = ["krishna"]
+py-modules = ["krishna", "reference_metrics", "adobe_contract"]
