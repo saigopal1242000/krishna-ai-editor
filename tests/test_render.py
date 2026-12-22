@@ -256,3 +256,22 @@ class RenderTests(unittest.TestCase):
             self.assertNotEqual(subprocess.run(cli + ["fade", str(source), str(invalid), "--seconds", "2"], capture_output=True).returncode, 0)
             self.assertFalse(invalid.exists())
             self.assertNotEqual(subprocess.run(cli + ["export", str(output), str(root / "final.mp4")], capture_output=True).returncode, 0)
+
+    def test_cross_dissolve(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, second, output = root / "black.mp4", root / "white.mp4", root / "dissolve.mp4"
+            for source, color in ((first,"black"),(second,"white")):
+                subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i",f"color={color}:s=180x320:r=30:d=1","-c:v","libx264",str(source)],check=True)
+            originals = [q.read_bytes() for q in (first,second)]
+            cli = [sys.executable,str(CLI)]
+            subprocess.run(cli+["dissolve",str(first),str(second),str(output),"--seconds","0.5"],check=True)
+            probe = json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(output)]))
+            self.assertEqual((probe["streams"][0]["width"],probe["streams"][0]["height"]),(1080,1920))
+            self.assertAlmostEqual(float(probe["format"]["duration"]),1.5,delta=0.1)
+            samples = json.loads(subprocess.check_output(cli+["frames",str(output),"--fps","10","--seconds","2"]))["samples"]
+            self.assertLess(samples[0]["mean_luma"],30)
+            self.assertGreater(samples[-1]["mean_luma"],200)
+            self.assertTrue(any(60<s["mean_luma"]<190 for s in samples))
+            self.assertEqual([q.read_bytes() for q in (first,second)],originals)
+            self.assertNotEqual(subprocess.run(cli+["export",str(output),str(root/"final.mp4")],capture_output=True).returncode,0)
