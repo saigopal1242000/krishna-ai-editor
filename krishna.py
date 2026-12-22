@@ -12,6 +12,10 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("fade", help="Render a preview with cinematic fade in and out")
+    a.add_argument("source", type=Path)
+    a.add_argument("output", type=Path)
+    a.add_argument("--seconds", type=float, default=0.5)
     a = s.add_parser("frames", help="Analyze bounded timestamped frame samples")
     a.add_argument("source", type=Path)
     a.add_argument("--fps", type=int, choices=[1, 2, 5, 10], default=5)
@@ -66,7 +70,26 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "frames":
+    if x.cmd == "fade":
+        if not x.source.is_file() or x.output.exists() or x.output.suffix.lower() != ".mp4" or not math.isfinite(x.seconds) or x.seconds <= 0:
+            p.error("Provide local footage, new MP4 output and positive finite fade duration")
+        probe = json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=duration:format=duration","-of","json",str(x.source.resolve())],text=True,timeout=60))
+        streams = probe.get("streams", [])
+        if not streams:
+            p.error("Source must contain video")
+        try:
+            duration = float(streams[0].get("duration") or probe.get("format",{}).get("duration"))
+        except (ValueError,TypeError):
+            p.error("Unknown video duration")
+        if not math.isfinite(duration) or duration <= 0 or 2*x.seconds > duration:
+            p.error("Combined fades must fit within video duration")
+        vf = f"fade=t=in:st=0:d={x.seconds},fade=t=out:st={duration-x.seconds}:d={x.seconds}"
+        with tempfile.TemporaryDirectory(dir=x.output.parent) as directory:
+            staged = Path(directory)/"fade.mp4"
+            subprocess.run(["ffmpeg","-nostdin","-n","-i",str(x.source.resolve()),"-map","0:v:0","-map","0:a:0?","-vf",vf,"-c:v","libx264","-pix_fmt","yuv420p","-c:a","aac","-t",str(duration),str(staged)],check=True,timeout=1800)
+            os.link(staged,x.output)
+        print("Review fade preview; explicit approval required:",x.output)
+    elif x.cmd == "frames":
         if not x.source.is_file():
             p.error("Provide existing local footage")
         size = 160 * 90
