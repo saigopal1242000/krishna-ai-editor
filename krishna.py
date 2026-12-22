@@ -12,6 +12,10 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("frames", help="Analyze bounded timestamped frame samples")
+    a.add_argument("source", type=Path)
+    a.add_argument("--fps", type=int, choices=[1, 2, 5, 10], default=5)
+    a.add_argument("--seconds", type=int, choices=range(1, 61), default=30)
     a = s.add_parser("reference", help="Summarize reference video pacing and exposure")
     a.add_argument("source", type=Path)
     a = s.add_parser("grade", help="Render a conservative automatic exposure correction preview")
@@ -62,7 +66,22 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "reference":
+    if x.cmd == "frames":
+        if not x.source.is_file():
+            p.error("Provide existing local footage")
+        size = 160 * 90
+        result = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(x.source.resolve()), "-map", "0:v:0", "-an", "-vf", f"fps={x.fps},scale=160:90,format=gray", "-frames:v", str(x.fps*x.seconds), "-f", "rawvideo", "-"], capture_output=True, check=True, timeout=120)
+        samples = []
+        previous = None
+        for offset in range(0, len(result.stdout)-size+1, size):
+            frame = result.stdout[offset:offset+size]
+            change = None if previous is None else round(sum(abs(a-b) for a,b in zip(frame,previous))/(255*size), 5)
+            samples.append({"sample_time_seconds":len(samples)/x.fps,"mean_luma":round(sum(frame)/size,2),"frame_change":change})
+            previous = frame
+        if not samples:
+            p.error("No sampled video frames")
+        print(json.dumps({"schema_version":1,"method":"uniform-grayscale-frame-sampling","sample_fps":x.fps,"samples":samples,"limitations":"Approximate sample timestamps; frame change is not camera motion or semantic recognition"},indent=2))
+    elif x.cmd == "reference":
         cli = [sys.executable, str(Path(__file__).resolve())]
         source = str(x.source.resolve())
         metadata = json.loads(subprocess.check_output(cli + ["inspect", source], text=True, timeout=60))[0]
