@@ -12,6 +12,8 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("reference", help="Summarize reference video pacing and exposure")
+    a.add_argument("source", type=Path)
     a = s.add_parser("grade", help="Render a conservative automatic exposure correction preview")
     a.add_argument("source", type=Path)
     a.add_argument("output", type=Path)
@@ -59,7 +61,21 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "grade":
+    if x.cmd == "reference":
+        cli = [sys.executable, str(Path(__file__).resolve())]
+        source = str(x.source.resolve())
+        metadata = json.loads(subprocess.check_output(cli + ["inspect", source], text=True, timeout=60))[0]
+        duration = float(metadata["duration"])
+        if not math.isfinite(duration) or duration <= 0 or not metadata["video"]:
+            p.error("Reference must contain video with a valid duration")
+        scenes = json.loads(subprocess.check_output(cli + ["scenes", source], text=True, timeout=650))
+        quality = json.loads(subprocess.check_output(cli + ["quality", source], text=True, timeout=150))
+        cuts = [v for v in scenes["candidate_cuts_seconds"] if 0 < v < duration]
+        boundaries = [0, *cuts, duration]
+        lengths = [b-a for a,b in zip(boundaries, boundaries[1:])]
+        samples = quality["samples"]
+        print(json.dumps({"method":"reference-technical-heuristics","duration":duration,"video":metadata["video"],"candidate_cuts_seconds":cuts,"shot_lengths_seconds":lengths,"mean_shot_length":duration/len(lengths),"mean_luma":sum(v["mean_luma"] for v in samples)/len(samples),"limitations":"Candidate cuts and sampled exposure only; no semantic or typography recognition"}, indent=2))
+    elif x.cmd == "grade":
         if not x.source.is_file() or x.output.exists() or x.output.suffix.lower() != ".mp4":
             p.error("Provide existing footage and a new MP4 preview")
         cli = [sys.executable, str(Path(__file__).resolve())]
