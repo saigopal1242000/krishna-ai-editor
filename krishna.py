@@ -12,6 +12,10 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("plan", help="Generate a deterministic draft timeline")
+    a.add_argument("sources", type=Path, nargs="+")
+    a.add_argument("--duration", type=float, default=30)
+    a.add_argument("--shot-length", type=float, default=3)
     a = s.add_parser("inspect", help="Inspect local media for editing decisions")
     a.add_argument("sources", type=Path, nargs="+")
     a = s.add_parser("preview")
@@ -34,7 +38,34 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "inspect":
+    if x.cmd == "plan":
+        if not all(map(math.isfinite, (x.duration, x.shot_length))) or min(x.duration, x.shot_length) <= 0:
+            p.error("Duration and shot length must be positive and finite")
+        timeline = []
+        remaining = x.duration
+        for source in x.sources:
+            if not source.is_file():
+                p.error("Plan requires existing local media files")
+            if remaining <= 0:
+                break
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "json", str(source.resolve())], check=True, capture_output=True, text=True)
+            info = json.loads(probe.stdout)
+            streams = info.get("streams", [])
+            if not streams:
+                continue
+            try:
+                duration = float(streams[0].get("duration") or info.get("format", {}).get("duration"))
+            except (ValueError, TypeError):
+                continue
+            if not math.isfinite(duration) or duration <= 0:
+                continue
+            length = min(duration, remaining, x.shot_length)
+            timeline.append({"source": str(source.resolve()), "start": 0, "duration": length, "timeline_start": x.duration - remaining})
+            remaining -= length
+        if not timeline:
+            p.error("No usable video clips found")
+        print(json.dumps({"method": "rule-based-input-order", "target_duration": x.duration, "planned_duration": x.duration - remaining, "complete": remaining <= 1e-6, "clips": timeline}, indent=2))
+    elif x.cmd == "inspect":
         reports = []
         for source in x.sources:
             if not source.is_file():
