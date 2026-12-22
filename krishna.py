@@ -12,6 +12,9 @@ def digest(path):
 def main():
     p = argparse.ArgumentParser()
     s = p.add_subparsers(dest="cmd", required=True)
+    a = s.add_parser("rank", help="Rank clips by basic technical metadata")
+    a.add_argument("sources", type=Path, nargs="+")
+    a.add_argument("--orientation", choices=["portrait", "landscape"], default="portrait")
     a = s.add_parser("scenes", help="Detect candidate scene cuts using FFmpeg")
     a.add_argument("source", type=Path)
     a.add_argument("--threshold", type=float, default=0.35)
@@ -42,7 +45,37 @@ def main():
     a.add_argument("preview", type=Path)
     a.add_argument("output", type=Path)
     x = p.parse_args()
-    if x.cmd == "scenes":
+    if x.cmd == "rank":
+        ranked = []
+        for source in x.sources:
+            if not source.is_file():
+                p.error("Rank requires existing local files")
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration:format=duration", "-of", "json", str(source.resolve())], check=True, capture_output=True, text=True, timeout=60)
+            info = json.loads(probe.stdout)
+            if not info.get("streams"):
+                continue
+            video = info["streams"][0]
+            width, height = video.get("width", 0), video.get("height", 0)
+            if width <= 0 or height <= 0:
+                continue
+            try:
+                duration = float(video.get("duration") or info.get("format", {}).get("duration"))
+            except (ValueError, TypeError):
+                continue
+            if not math.isfinite(duration) or duration <= 0:
+                continue
+            target = 9 / 16 if x.orientation == "portrait" else 16 / 9
+            aspect = width / height
+            fit = min(aspect / target, target / aspect)
+            resolution = min(1, width * height / (1920 * 1080))
+            length = min(1, duration / 3)
+            score = round(100 * (0.5 * fit + 0.3 * resolution + 0.2 * length), 2)
+            ranked.append({"source": str(source.resolve()), "score": score, "width": width, "height": height, "duration": duration, "aspect_fit": round(fit, 4)})
+        if not ranked:
+            p.error("No usable video clips found")
+        ranked.sort(key=lambda item: -item["score"])
+        print(json.dumps({"method": "technical-metadata-heuristic", "orientation": x.orientation, "clips": ranked}, indent=2))
+    elif x.cmd == "scenes":
         if not x.source.is_file() or not math.isfinite(x.threshold) or not 0 < x.threshold <= 1:
             p.error("Provide a local video and a threshold in (0, 1]")
         with tempfile.TemporaryDirectory() as directory:
