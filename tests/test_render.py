@@ -225,3 +225,16 @@ class RenderTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(output.exists())
             self.assertEqual(source.read_bytes(), original)
+
+    def test_frame_sampling(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "frames.mp4"
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=1", "-f", "lavfi", "-i", "color=white:s=320x180:r=25:d=1", "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", str(source)], check=True)
+            original = source.read_bytes()
+            report = json.loads(subprocess.check_output([sys.executable, str(CLI), "frames", str(source), "--fps", "5", "--seconds", "2"]))
+            samples = report["samples"]
+            self.assertEqual(len(samples), 10)
+            self.assertIsNone(samples[0]["frame_change"])
+            self.assertAlmostEqual(samples[-1]["sample_time_seconds"], 1.8)
+            self.assertGreater(max(s["frame_change"] for s in samples[1:]), 0.8)
+            self.assertEqual(source.read_bytes(), original)
